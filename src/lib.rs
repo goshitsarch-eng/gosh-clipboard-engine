@@ -31,24 +31,37 @@ pub mod clipboard;
 pub mod error;
 pub mod events;
 pub mod network;
+pub mod protocol;
 pub mod settings;
 pub mod state;
 pub mod storage;
 
 // Convenience re-exports for common types
-pub use clipboard::monitor::ClipboardMonitor;
-pub use clipboard::{ClipboardContent, ClipboardEntry, ClipboardSource, ImageData, ImageError};
-pub use error::EngineError;
-pub use events::{EngineEvent, EventEmitter, LoggingEmitter, NoOpEmitter};
-pub use network::{NetworkClient, NetworkServer, ServerState};
-pub use network::{
+
+// Protocol types (these cross the engine boundary)
+pub use protocol::{
+    // Clipboard data
+    ClipboardContent, ClipboardEntry, ClipboardSource, ImageData,
+    // Settings
+    AppSettings, HotkeySettings, Theme, TrustedDevice,
+    // Events
+    EngineEvent,
+    // Errors
+    ProtocolError,
+    // Network transfer
     ClipboardTransferRequest, ClipboardTransferResponse, DeviceInfoResponse, HealthResponse,
     PendingClipboard, TransferContent, TransferImageData, TransferStatus,
 };
-pub use settings::{
-    is_trusted, load_trusted_devices, save_trusted_devices, update_last_seen, AppSettings,
-    HotkeySettings, SettingsError, Theme, TrustedDevice,
-};
+
+// Event emitter trait and implementations
+pub use events::{EventEmitter, LoggingEmitter, NoOpEmitter};
+
+// Internal types exposed for advanced usage
+pub use clipboard::monitor::ClipboardMonitor;
+pub use clipboard::ImageError;
+pub use error::EngineError;
+pub use network::{NetworkClient, NetworkServer, ServerState};
+pub use settings::{is_trusted, load_trusted_devices, save_trusted_devices, update_last_seen, SettingsError};
 pub use state::EngineState;
 pub use storage::{Database, DatabaseError};
 

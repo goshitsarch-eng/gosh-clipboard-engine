@@ -1,22 +1,9 @@
-//! Event system for the clipboard engine.
+//! Event emitter system for the clipboard engine.
 //!
-//! This module provides a trait-based abstraction for emitting events
-//! from the engine to the application layer, allowing the engine to
-//! remain framework-agnostic.
+//! This module provides the [`EventEmitter`] trait for consumers to receive
+//! engine events. The actual event types are defined in [`crate::protocol`].
 
-use crate::clipboard::ClipboardEntry;
-use crate::network::protocol::PendingClipboard;
-
-/// Events that the engine can emit to the application layer.
-#[derive(Debug, Clone)]
-pub enum EngineEvent {
-    /// A new clipboard entry was captured locally.
-    ClipboardChanged(ClipboardEntry),
-    /// Remote clipboard was received and applied.
-    ClipboardReceived(ClipboardEntry),
-    /// Remote clipboard is pending user approval.
-    ClipboardApprovalNeeded(PendingClipboard),
-}
+use crate::protocol::EngineEvent;
 
 /// Trait for emitting events from the engine to the application layer.
 ///

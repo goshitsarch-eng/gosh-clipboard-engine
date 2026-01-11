@@ -1,6 +1,7 @@
 use crate::clipboard::ClipboardEntry;
-use crate::events::{EngineEvent, EventEmitter};
+use crate::events::EventEmitter;
 use crate::network::protocol::*;
+use crate::protocol::EngineEvent;
 use crate::settings::{is_trusted, update_last_seen, TrustedDevice};
 use crate::state::EngineState;
 use axum::{

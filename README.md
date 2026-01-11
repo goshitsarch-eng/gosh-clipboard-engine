@@ -85,23 +85,31 @@ async fn main() {
 │                        Your Application                          │
 │  (Tauri, egui, CLI, etc.)                                       │
 ├─────────────────────────────────────────────────────────────────┤
-│                     EventEmitter Trait                           │
-│  (Implement this to receive events from the engine)             │
+│                         Protocol Layer                           │
+│  Types that cross the engine boundary:                          │
+│  - Data: ClipboardEntry, AppSettings, TrustedDevice             │
+│  - Events: EngineEvent                                          │
+│  - Errors: ProtocolError                                        │
+│  - Network: ClipboardTransferRequest, TransferContent, etc.     │
 ├─────────────────────────────────────────────────────────────────┤
-│                    gosh-clipboard-engine                         │
+│                     EventEmitter Trait                           │
+│  (Implement this to receive EngineEvent from the engine)        │
+├─────────────────────────────────────────────────────────────────┤
+│                    Engine Internals                              │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐              │
 │  │  Clipboard  │  │   Storage   │  │   Network   │              │
 │  │  - Monitor  │  │  - Database │  │  - Server   │              │
-│  │  - Types    │  │  - SQLite   │  │  - Client   │              │
-│  │  - Image    │  │             │  │  - Protocol │              │
+│  │  - Image    │  │  - SQLite   │  │  - Client   │              │
 │  └─────────────┘  └─────────────┘  └─────────────┘              │
-│  ┌─────────────┐  ┌─────────────┐                               │
-│  │  Settings   │  │EngineState  │                               │
-│  │  - Config   │  │  - Central  │                               │
-│  │  - Devices  │  │    State    │                               │
-│  └─────────────┘  └─────────────┘                               │
+│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐              │
+│  │  Settings   │  │EngineState  │  │   Errors    │              │
+│  │  - Config   │  │  - Central  │  │EngineError  │              │
+│  │  - Devices  │  │    State    │  │DatabaseError│              │
+│  └─────────────┘  └─────────────┘  └─────────────┘              │
 └─────────────────────────────────────────────────────────────────┘
 ```
+
+**Golden rule**: If it crosses the engine boundary → `protocol`. If it's internal → engine.
 
 ## Core Concepts
 
@@ -145,15 +153,19 @@ let engine = EngineBuilder::new()
 
 ### EventEmitter Trait
 
-The engine emits events through this trait. Implement it to integrate with your application's event system:
+The engine emits events through this trait. Implement it to integrate with your application's event system.
+
+`EngineEvent` is defined in the `protocol` module (it crosses the engine boundary):
 
 ```rust
+// From protocol module
 pub enum EngineEvent {
     ClipboardChanged(ClipboardEntry),      // New local clipboard entry
     ClipboardReceived(ClipboardEntry),     // Received from network
     ClipboardApprovalNeeded(PendingClipboard), // Pending user approval
 }
 
+// From events module
 pub trait EventEmitter: Send + Sync + 'static {
     fn emit(&self, event: EngineEvent) -> Result<(), String>;
 }
@@ -200,6 +212,40 @@ impl EventEmitter for TauriEventBridge {
 ```
 
 ## Modules
+
+### Protocol
+
+The `protocol` module defines all types that cross the engine boundary. This is the contract between the engine and consumers.
+
+```rust
+use gosh_clipboard_engine::{
+    // Data types
+    ClipboardEntry, ClipboardContent, ClipboardSource, ImageData,
+    AppSettings, HotkeySettings, Theme, TrustedDevice,
+
+    // Events (emitted to consumers)
+    EngineEvent,
+
+    // Errors (returned to consumers)
+    ProtocolError,
+
+    // Network transfer types
+    ClipboardTransferRequest, ClipboardTransferResponse,
+    TransferContent, TransferImageData, TransferStatus,
+    PendingClipboard,
+};
+```
+
+**What belongs in protocol:**
+- Data returned from queries (`ClipboardEntry`, `AppSettings`)
+- Events emitted to the application (`EngineEvent`)
+- Errors returned at the API boundary (`ProtocolError`)
+- Network message types (`ClipboardTransferRequest`, etc.)
+
+**What stays internal:**
+- Implementation details (`Database`, `EngineState`)
+- Internal errors (`DatabaseError`, `SettingsError`)
+- Builder patterns (`EngineBuilder`)
 
 ### Clipboard Types
 
@@ -590,11 +636,54 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Error Handling
 
-The engine uses `thiserror` for error types:
+The engine has two error layers:
+
+### ProtocolError (boundary errors)
+
+Errors returned to consumers at the API boundary. These are serializable and suitable for display:
+
+```rust
+use gosh_clipboard_engine::ProtocolError;
+
+// Handle errors from engine operations
+match result {
+    Err(ProtocolError::NotFound { resource, id }) => {
+        println!("{} not found: {}", resource, id);
+    }
+    Err(ProtocolError::InvalidInput { message }) => {
+        println!("Bad input: {}", message);
+    }
+    Err(ProtocolError::Storage { message }) => {
+        println!("Storage failed: {}", message);
+    }
+    Err(ProtocolError::Network { message }) => {
+        println!("Network error: {}", message);
+    }
+    Err(ProtocolError::Config { message }) => {
+        println!("Config error: {}", message);
+    }
+    Err(ProtocolError::Clipboard { message }) => {
+        println!("Clipboard error: {}", message);
+    }
+    Ok(value) => { /* success */ }
+}
+```
+
+Internal errors are automatically converted to `ProtocolError` at the boundary:
+
+```rust
+// Internal DatabaseError::NotFound becomes ProtocolError::NotFound
+// Internal SettingsError becomes ProtocolError::Config
+// etc.
+```
+
+### Internal Errors (engine internals)
+
+For advanced usage, internal error types are also exported:
 
 ```rust
 use gosh_clipboard_engine::{
-    EngineError,      // Top-level engine errors
+    EngineError,      // Unified internal error
     DatabaseError,    // Database operations
     SettingsError,    // Settings I/O
     ImageError,       // Image processing
@@ -610,6 +699,9 @@ match error {
     EngineError::Network(msg) => { /* Network error */ }
     EngineError::Clipboard(msg) => { /* Clipboard access error */ }
 }
+
+// Convert internal to protocol error
+let protocol_err: ProtocolError = engine_err.into();
 ```
 
 ## Directory Structure
